@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BudgetMap — where can I fly?</title>
+  <meta name="description" content="Type your budget and dates. See in one glance where you can actually fly from near you." />
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <style>
+    :root {
+      --bg:#f6f7f9; --card:#fff; --soft:#f3f5f8; --soft-2:#eef1f5; --line:#e6eaf0;
+      --ink:#0f172a; --ink-2:#334155; --muted:#64748b; --faint:#94a3b8;
+      --accent:#2563eb; --accent-2:#1d4ed8;
+      --good:#10b981; --ok:#65a30d; --mid:#f59e0b; --low:#f97316; --fav:#e11d48;
+      --r-lg:22px; --r-md:14px; --r-sm:10px;
+      --shadow-sm:0 1px 2px rgba(15,23,42,.05), 0 4px 16px rgba(15,23,42,.05);
+      --shadow-md:0 2px 6px rgba(15,23,42,.06), 0 16px 40px rgba(15,23,42,.08);
+      --font:"Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    *{box-sizing:border-box} html,body{margin:0}
+    body{background:var(--bg); color:var(--ink); font-family:var(--font); -webkit-font-smoothing:antialiased; line-height:1.5}
+    .wrap{width:min(1320px, calc(100% - 40px)); margin:0 auto; padding:26px 0 40px}
+
+    /* Hero */
+    .eyebrow{display:inline-flex; align-items:center; gap:7px; padding:5px 11px; border:1px solid var(--line);
+      border-radius:999px; background:var(--card); color:var(--muted); font-size:13px; font-weight:500; box-shadow:var(--shadow-sm)}
+    h1{margin:12px 0 0; font-size:clamp(28px,4.2vw,46px); line-height:1.05; letter-spacing:-0.035em; font-weight:680; max-width:20ch}
+    h1 .grad{color:var(--accent)}
+    .lede{margin:10px 0 0; color:var(--muted); font-size:15.5px; max-width:60ch}
+
+    /* Search bar */
+    .searchbar{margin-top:18px; padding:14px; background:var(--card); border:1px solid var(--line); border-radius:var(--r-lg);
+      box-shadow:var(--shadow-sm); display:grid; grid-template-columns:1.5fr 1.4fr .9fr 1.2fr; gap:14px; align-items:start}
+    .f{display:flex; flex-direction:column; gap:7px; min-width:0}
+    .f > label, .flabel{font-size:12px; font-weight:600; letter-spacing:.02em; color:var(--faint); text-transform:uppercase}
+    select,.num,input[type=date],input[type=month]{width:100%; height:44px; padding:0 12px; border:1px solid var(--line); border-radius:var(--r-md);
+      background:var(--soft); color:var(--ink); font-size:15px; font-family:inherit; outline:none; transition:border-color .15s, box-shadow .15s}
+    select:focus,.num:focus-within,input:focus,input:focus-visible,select:focus-visible{border-color:var(--accent); box-shadow:0 0 0 3px rgba(37,99,235,.15)}
+    .num{display:flex; align-items:center; gap:8px}
+    .num span{color:var(--faint); font-weight:600}
+    .num input{border:0; background:transparent; width:100%; font-size:17px; font-weight:650; color:var(--ink); outline:none; font-family:inherit; height:auto; padding:0}
+    .presets{display:flex; gap:6px; margin-top:2px; flex-wrap:wrap}
+    .chip{cursor:pointer; border:1px solid var(--line); background:var(--soft); color:var(--muted); border-radius:999px;
+      padding:4px 10px; font-size:13px; font-family:inherit; transition:all .14s}
+    .chip:hover{background:var(--soft-2); color:var(--ink-2)}
+    .chip.on{background:var(--ink); color:#fff; border-color:var(--ink)}
+
+    .homebases{display:flex; gap:6px; flex-wrap:wrap}
+    .basis{display:flex; background:var(--soft); border:1px solid var(--line); border-radius:999px; padding:2px; margin-top:2px}
+    .basis button{cursor:pointer; border:0; background:transparent; color:var(--muted); padding:4px 10px; border-radius:999px; font:600 12px var(--font)}
+    .basis button.on{background:var(--ink); color:#fff}
+
+    .seg{display:grid; grid-auto-flow:column; gap:6px; height:44px; padding:4px; background:var(--soft); border:1px solid var(--line); border-radius:var(--r-md)}
+    .seg button{cursor:pointer; border:0; border-radius:10px; background:transparent; color:var(--muted); font:650 14px var(--font);
+      display:flex; align-items:center; justify-content:center; gap:6px; transition:background .14s, color .14s; white-space:nowrap}
+    .seg button.on{background:var(--card); color:var(--ink); box-shadow:var(--shadow-sm)}
+
+    .stepper{display:flex; align-items:center; height:44px; border:1px solid var(--line); border-radius:var(--r-md); background:var(--soft); overflow:hidden}
+    .stepper button{cursor:pointer; border:0; background:transparent; width:42px; height:100%; font-size:19px; color:var(--ink-2); font-family:inherit}
+    .stepper button:hover{background:var(--soft-2)}
+    .stepper .val{flex:1; text-align:center; font-weight:650; font-size:15px}
+    .stepper .val small{display:block; font-size:11px; color:var(--faint); font-weight:500}
+
+    .twocol{display:grid; grid-template-columns:1fr 1fr; gap:8px}
+    .hideable.hidden{display:none}
+
+    /* Sub bar + filters */
+    .subbar{display:flex; align-items:center; gap:10px; margin:16px 2px 12px; flex-wrap:wrap}
+    .count{font-size:15px; color:var(--ink-2)} .count b{color:var(--ink); font-weight:700}
+    .spacer{flex:1}
+    .pillbtn{display:inline-flex; align-items:center; gap:8px; cursor:pointer; user-select:none; border:1px solid var(--line);
+      background:var(--card); border-radius:999px; padding:7px 13px; font:500 14px var(--font); color:var(--ink-2); transition:all .14s}
+    .pillbtn:hover{background:var(--soft)}
+    .pillbtn.on{background:#ecfdf5; border-color:#a7f3d0; color:#047857}
+    .pillbtn.fav.on{background:#fff1f2; border-color:#fecdd3; color:var(--fav)}
+    .pillbtn.live.on{background:#eff6ff; border-color:#bfdbfe; color:var(--accent-2)}
+    .sw{width:34px; height:20px; border-radius:999px; background:#cbd5e1; padding:3px; transition:background .16s}
+    .sw i{display:block; width:14px; height:14px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.25); transition:transform .16s}
+    .pillbtn.on .sw{background:currentColor} .pillbtn.on .sw i{transform:translateX(14px)}
+
+    .filters{margin:0 2px 14px; border:1px solid var(--line); border-radius:var(--r-lg); background:var(--card); box-shadow:var(--shadow-sm); overflow:hidden}
+    .filters summary{cursor:pointer; list-style:none; padding:13px 16px; font-weight:650; font-size:14px; display:flex; align-items:center; gap:8px}
+    .filters summary::-webkit-details-marker{display:none}
+    .filters summary .chev{transition:transform .2s; color:var(--faint)}
+    .filters[open] summary .chev{transform:rotate(180deg)}
+    .filters .body-f{padding:4px 16px 18px; display:grid; grid-template-columns:repeat(4,1fr); gap:16px; border-top:1px solid var(--line)}
+    .range-head{display:flex; justify-content:space-between; align-items:baseline}
+    .range-head b{font-size:14px; font-weight:700}
+    input[type=range]{width:100%; accent-color:var(--accent); height:32px; margin:0}
+    .regionchips{display:flex; gap:6px; flex-wrap:wrap}
+
+    /* Body */
+    .body{display:grid; grid-template-columns:1fr 400px; gap:16px; align-items:stretch}
+    .map-card{position:relative; border:1px solid var(--line); border-radius:var(--r-lg); overflow:hidden; box-shadow:var(--shadow-sm); background:#e9eef3; min-height:640px}
+    #map{position:absolute; inset:0}
+    .maploading{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--faint); font-size:14px; z-index:400}
+    .legend{position:absolute; left:16px; bottom:16px; z-index:500; display:flex; gap:8px; flex-wrap:wrap; background:rgba(255,255,255,.92);
+      border:1px solid var(--line); border-radius:999px; padding:7px 12px; box-shadow:var(--shadow-sm); backdrop-filter:blur(8px)}
+    .legend span{display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted)}
+    .legend i{width:9px; height:9px; border-radius:50%}
+    .livebadge{position:absolute; right:14px; top:14px; z-index:500; background:rgba(255,255,255,.92); border:1px solid var(--line);
+      border-radius:999px; padding:6px 11px; font-size:12px; color:var(--muted); box-shadow:var(--shadow-sm); backdrop-filter:blur(8px); display:none}
+    .livebadge.show{display:inline-flex; align-items:center; gap:6px}
+    .livebadge i{width:7px; height:7px; border-radius:50%; background:var(--good)}
+    .livebadge.err i{background:var(--low)}
+    .map-empty{position:absolute; inset:0; z-index:550; display:none; align-items:center; justify-content:center; padding:30px}
+    .map-empty.show{display:flex}
+    .map-empty div{max-width:340px; text-align:center; background:rgba(255,255,255,.96); border:1px solid var(--line); border-radius:var(--r-lg); padding:22px; box-shadow:var(--shadow-md)}
+    .map-empty h3{margin:0 0 6px; font-size:18px} .map-empty p{margin:0; color:var(--muted); font-size:14px}
+
+    .panel{display:flex; flex-direction:column; gap:16px; min-width:0}
+    .card{background:var(--card); border:1px solid var(--line); border-radius:var(--r-lg); box-shadow:var(--shadow-sm)}
+
+    .detail{padding:20px}
+    .detail .place{display:flex; align-items:flex-start; justify-content:space-between; gap:12px}
+    .detail .city{font-size:26px; font-weight:700; letter-spacing:-0.02em; display:flex; align-items:center; gap:8px}
+    .detail .where{color:var(--muted); font-size:14px; margin-top:2px}
+    .price-tag{text-align:right} .price-tag b{font-size:23px; font-weight:750; letter-spacing:-0.02em}
+    .price-tag span{display:block; font-size:12px; color:var(--faint); margin-top:1px}
+    .heart{cursor:pointer; border:0; background:transparent; padding:0; line-height:1; color:var(--faint); font-size:20px; transition:transform .12s, color .12s}
+    .heart:hover{transform:scale(1.15)} .heart.on{color:var(--fav)}
+
+    .score{margin-top:16px; padding:14px; border:1px solid var(--line); border-radius:var(--r-md); background:var(--soft)}
+    .score .row{display:flex; justify-content:space-between; align-items:center; gap:10px}
+    .score .row span{color:var(--muted); font-size:14px} .score .row b{font-size:20px; font-weight:750}
+    .bar{height:7px; border-radius:999px; background:#e2e8f0; overflow:hidden; margin-top:10px}
+    .bar i{display:block; height:100%; border-radius:999px}
+    .score .label{margin-top:8px; font-size:13px; color:var(--ink-2)}
+    .score .hint{margin-top:2px; font-size:12px; color:var(--faint)}
+
+    .metrics{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px}
+    .metrics div{padding:11px 12px; border:1px solid var(--line); border-radius:var(--r-md); background:var(--soft)}
+    .metrics small{display:block; color:var(--faint); font-size:12px; margin-bottom:3px}
+    .metrics strong{font-size:14px; font-weight:650}
+
+    .book{display:grid; grid-template-columns:1fr 1fr; gap:9px; margin-top:16px}
+    .book a{display:flex; align-items:center; justify-content:center; gap:6px; height:44px; border-radius:var(--r-md); text-decoration:none;
+      font-weight:650; font-size:14px; border:1px solid var(--line); transition:background .14s, border-color .14s}
+    .book a.primary{background:var(--accent); border-color:var(--accent); color:#fff} .book a.primary:hover{background:var(--accent-2)}
+    .book a.ghost{background:var(--card); color:var(--ink-2)} .book a.ghost:hover{background:var(--soft)}
+    .book-note{text-align:center; font-size:12px; color:var(--faint); margin:9px 0 0; line-height:1.5}
+    .detail .placeholder{color:var(--muted); font-size:14px}
+
+    .list{padding:16px 16px 18px; display:flex; flex-direction:column; min-height:0}
+    .list-head{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px}
+    .list-head h3{margin:0; font-size:15px; font-weight:700}
+    .sort{display:flex; background:var(--soft); border:1px solid var(--line); border-radius:999px; padding:3px}
+    .sort button{cursor:pointer; border:0; background:transparent; color:var(--muted); padding:5px 11px; border-radius:999px; font:600 13px var(--font); transition:all .14s}
+    .sort button.on{background:var(--ink); color:#fff}
+    .rows{display:flex; flex-direction:column; gap:7px; overflow:auto; max-height:420px; padding:2px; margin:-2px}
+    .row-item{width:100%; text-align:left; cursor:pointer; display:flex; align-items:center; gap:11px; padding:11px 12px; border:1px solid var(--line);
+      border-radius:var(--r-md); background:var(--card); color:var(--ink); font-family:inherit; transition:transform .14s, box-shadow .14s, border-color .14s}
+    .row-item:hover{transform:translateY(-1px); box-shadow:var(--shadow-sm); border-color:#d3dae5}
+    .row-item.on{border-color:var(--ink); box-shadow:0 0 0 1px var(--ink)}
+    .row-dot{width:11px; height:11px; border-radius:50%; flex:0 0 auto}
+    .row-main{min-width:0; flex:1}
+    .row-city{font-weight:650; font-size:15px; display:flex; align-items:center; gap:6px}
+    .row-sub{font-size:12.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+    .row-price{text-align:right} .row-price b{font-weight:700; font-size:15px} .row-price span{display:block; font-size:12px; color:var(--faint)}
+    .mini-heart{border:0; background:transparent; cursor:pointer; color:var(--faint); font-size:14px; padding:0}
+    .mini-heart.on{color:var(--fav)}
+
+    .foot{margin-top:22px; color:var(--muted); font-size:13.5px; line-height:1.6}
+    .foot code{background:var(--soft); border:1px solid var(--line); padding:1px 6px; border-radius:6px; font-size:12.5px; color:var(--ink-2)}
+
+    .pin{transform:translate(-50%,-50%); display:inline-flex; align-items:center; gap:6px; padding:4px 8px; background:#fff; border:1px solid var(--line);
+      border-radius:999px; color:var(--ink); font:700 12px/1 var(--font); white-space:nowrap; box-shadow:0 3px 10px rgba(15,23,42,.16); cursor:pointer; transition:transform .12s}
+    .pin:hover{transform:translate(-50%,-50%) scale(1.05)}
+    .pin.on{background:var(--ink); color:#fff; border-color:var(--ink); box-shadow:0 6px 18px rgba(15,23,42,.3)}
+    .pin.hl{transform:translate(-50%,-50%) scale(1.08); box-shadow:0 6px 18px rgba(15,23,42,.22)}
+    .pin i{width:8px; height:8px; border-radius:50%; flex:0 0 auto}
+    .pin .p{opacity:.58; font-weight:600} .pin.on .p{opacity:.7}
+    .pin .fv{color:var(--fav); font-size:10px}
+    .apin{transform:translate(-50%,-50%); display:inline-flex; align-items:center; gap:4px; padding:2px 6px; background:#fff; border:1px solid #cfe3ff;
+      border-radius:999px; color:#2563eb; font:600 9.5px/1 var(--font); white-space:nowrap; box-shadow:0 1px 3px rgba(15,23,42,.16)}
+    .apin i{width:5px; height:5px; border-radius:50%; background:#2563eb}
+
+    button:focus-visible,a:focus-visible,select:focus-visible,.chip:focus-visible,.pillbtn:focus-visible,summary:focus-visible{outline:none; box-shadow:0 0 0 3px rgba(37,99,235,.4)}
+
+    @media (max-width:1080px){
+      .searchbar{grid-template-columns:1fr 1fr}
+      .filters .body-f{grid-template-columns:1fr 1fr}
+      .body{grid-template-columns:1fr} .map-card{min-height:460px}
+    }
+    @media (max-width:560px){
+      .wrap{width:calc(100% - 28px)} .searchbar{grid-template-columns:1fr} .filters .body-f{grid-template-columns:1fr}
+      .metrics,.book{grid-template-columns:1fr 1fr}
+    }
+    @media (prefers-reduced-motion:reduce){ *{transition:none !important} }
+  </style>
+</head>
+
+<body>
+  <main class="wrap">
+    <header class="hero">
+      <span class="eyebrow">✦ Budget-first flight search</span>
+      <h1>Type your budget &amp; dates.<br><span class="grad">See where you can fly.</span></h1>
+      <p class="lede">One glance. The map shows what's actually reachable — flight, the trip to the airport, your dates and who's coming — not just where you wish you could go.</p>
+
+      <div class="searchbar">
+        <div class="f">
+          <label>From (pick one or more)</label>
+          <div class="homebases" id="homebases"></div>
+        </div>
+
+        <div class="f">
+          <label>When</label>
+          <div class="seg" id="tripType" role="group" aria-label="Trip type" style="margin-bottom:2px">
+            <button data-t="return" class="on" aria-pressed="true">Round-trip</button>
+            <button data-t="oneway" aria-pressed="false">One-way</button>
+            <button data-t="flex" aria-pressed="false">Whole month</button>
+          </div>
+          <div class="twocol" id="exactDates">
+            <input id="depDate" type="date" aria-label="Departure date" />
+            <input id="retDate" type="date" aria-label="Return date" class="hideable" />
+          </div>
+          <div class="twocol hideable hidden" id="flexDates">
+            <input id="monthPick" type="month" aria-label="Travel month" />
+          </div>
+        </div>
+
+        <div class="f">
+          <label>Travellers</label>
+          <div class="stepper">
+            <button id="advMinus" aria-label="Fewer travellers">−</button>
+            <div class="val"><span id="advVal">1</span><small>adults</small></div>
+            <button id="advPlus" aria-label="More travellers">+</button>
+          </div>
+          <div class="twocol hideable hidden" id="nightsWrap">
+            <div class="stepper">
+              <button id="nMinus" aria-label="Fewer nights">−</button>
+              <div class="val"><span id="nVal">7</span><small>nights</small></div>
+              <button id="nPlus" aria-label="More nights">+</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="f">
+          <label for="budget">Budget</label>
+          <div class="num"><span>€</span><input id="budget" type="number" min="50" step="25" value="800" inputmode="numeric" /></div>
+          <div class="basis" id="basis" role="group" aria-label="Budget basis">
+            <button data-b="total" class="on">Total</button>
+            <button data-b="person">Per person</button>
+          </div>
+          <div class="presets" id="presets"></div>
+        </div>
+      </div>
+    </header>
+
+    <details class="filters" id="filters">
+      <summary>⚙︎ Filters &amp; preferences <span class="chev">▾</span></summary>
+      <div class="body-f">
+        <div class="f">
+          <label>Get to airport by</label>
+          <div class="seg" id="mode" role="group" aria-label="Transport to airport">
+            <button data-m="car" class="on">🚗 Car</button>
+            <button data-m="train">🚆 Train</button>
+          </div>
+        </div>
+        <div class="f">
+          <div class="range-head"><span class="flabel">Max time to airport</span><b id="hoursVal">4h</b></div>
+          <input id="hours" type="range" min="1" max="6" step="0.5" value="4" />
+        </div>
+        <div class="f">
+          <label>Stops</label>
+          <div class="seg" id="stops" role="group" aria-label="Max stops">
+            <button data-s="0" >Direct</button>
+            <button data-s="1" class="on">≤ 1</button>
+            <button data-s="5">Any</button>
+          </div>
+        </div>
+        <div class="f">
+          <div class="range-head"><span class="flabel">Max time in the air</span><b id="flyVal">Any</b></div>
+          <input id="flyMax" type="range" min="2" max="20" step="1" value="20" />
+        </div>
+        <div class="f">
+          <label for="vibe">Vibe</label>
+          <select id="vibe">
+            <option value="all">Any vibe</option>
+            <option value="warm">Warm</option><option value="cheap">Cheap there</option>
+            <option value="city">City trip</option><option value="beach">Beach</option>
+            <option value="nature">Nature</option><option value="food">Food</option><option value="culture">Culture</option>
+          </select>
+        </div>
+        <div class="f" style="grid-column:span 2">
+          <label>Region</label>
+          <div class="regionchips" id="regions"></div>
+        </div>
+        <div class="f">
+          <label>Baggage</label>
+          <button class="pillbtn" id="bag" aria-pressed="false" style="justify-content:space-between">
+            Add checked bag <span class="sw"><i></i></span>
+          </button>
+        </div>
+      </div>
+    </details>
+
+    <div class="subbar">
+      <div class="count"><b id="cName">0</b> destinations within <b id="cBudget">€800</b></div>
+      <div class="spacer"></div>
+      <button class="pillbtn fav" id="favOnly" aria-pressed="false">♥ Favourites <span class="sw"><i></i></span></button>
+      <button class="pillbtn" id="worth" aria-pressed="false">Only worth it <span class="sw"><i></i></span></button>
+      <button class="pillbtn live" id="live" aria-pressed="false">⚡ Live prices <span class="sw"><i></i></span></button>
+      <button class="pillbtn" id="share">🔗 Copy link</button>
+    </div>
+
+    <section class="body">
+      <div class="map-card">
+        <div id="map"></div>
+        <div class="maploading" id="maploading">Loading map…</div>
+        <div class="livebadge" id="livebadge"><i></i><span id="livetext">Live</span></div>
+        <div class="legend">
+          <span><i style="background:var(--good)"></i>top deal</span>
+          <span><i style="background:var(--ok)"></i>worth it</span>
+          <span><i style="background:var(--mid)"></i>budget</span>
+          <span><i style="background:var(--low)"></i>effort</span>
+        </div>
+        <div class="map-empty" id="mapEmpty"><div><h3>Nothing reachable yet</h3>
+          <p>Raise your budget, widen the airport range, relax the filters, or add a home base.</p></div></div>
+      </div>
+
+      <div class="panel">
+        <div class="card detail" id="detail"></div>
+        <div class="card list">
+          <div class="list-head">
+            <h3>Best matches</h3>
+            <div class="sort" id="sort" role="group" aria-label="Sort results">
+              <button data-o="best" class="on">Best value</button>
+              <button data-o="cheap">Cheapest</button>
+              <button data-o="quick">Quickest</button>
+            </div>
+          </div>
+          <div class="rows" id="rows"></div>
+        </div>
+      </div>
+    </section>
+
+    <p class="foot">
+      <strong>Easy to maintain:</strong> every place lives in the <code>DESTINATIONS</code> array in this file — add a row (city, coords, <code>iata</code>, price, airport, vibe) and the map, list and links update automatically. Map is real (Leaflet + free OpenStreetMap tiles, no key). Live prices call your backend at <code id="apiBaseLabel"></code> — edit <code>CONFIG.apiBase</code> to point elsewhere; it falls back to estimates if the backend is offline.
+    </p>
+  </main>
+
+  <script>
+  /* ════════ CONFIG ════════ */
+  const CONFIG = {
+    apiBase: "http://127.0.0.1:8000",   // your main.py FastAPI backend
+    bagFeePerPerson: 45,                 // € added per person when "checked bag" is on
+  };
+
+  /* ════════ EDITABLE DATA ════════ */
+  const START_LOCATIONS = {
+    Dordrecht:{lat:51.8133,lng:4.6901}, Utrecht:{lat:52.0907,lng:5.1214}, Arnhem:{lat:51.9851,lng:5.8987},
+    Enschede:{lat:52.2215,lng:6.8937}, Amsterdam:{lat:52.3676,lng:4.9041}, Rotterdam:{lat:51.9244,lng:4.4777},
+  };
+  const AIRPORTS = [
+    {code:"AMS",city:"Amsterdam",lat:52.3105,lng:4.7683}, {code:"RTM",city:"Rotterdam",lat:51.9569,lng:4.4372},
+    {code:"EIN",city:"Eindhoven",lat:51.4501,lng:5.3745}, {code:"DUS",city:"Düsseldorf",lat:51.2895,lng:6.7668},
+    {code:"NRN",city:"Weeze",lat:51.6024,lng:6.1422}, {code:"BRU",city:"Brussels",lat:50.9014,lng:4.4844},
+    {code:"CRL",city:"Charleroi",lat:50.4592,lng:4.4538}, {code:"CGN",city:"Cologne",lat:50.8659,lng:7.1427},
+    {code:"FRA",city:"Frankfurt",lat:50.0379,lng:8.5622}, {code:"CDG",city:"Paris",lat:49.0097,lng:2.5479},
+  ];
+  // iata = destination airport · flight = est. round-trip price (EUR, per person) from `airport`
+  const DESTINATIONS = [
+    {city:"Porto",country:"Portugal",region:"Europe",iata:"OPO",lat:41.1579,lng:-8.6291,vibe:["city","food","cheap"],airport:"RTM",flight:160,flightHours:2.7,stops:0},
+    {city:"Lisbon",country:"Portugal",region:"Europe",iata:"LIS",lat:38.7223,lng:-9.1393,vibe:["city","warm","food"],airport:"AMS",flight:185,flightHours:3.1,stops:0},
+    {city:"Barcelona",country:"Spain",region:"Europe",iata:"BCN",lat:41.3874,lng:2.1686,vibe:["city","warm","food","beach"],airport:"AMS",flight:175,flightHours:2.4,stops:0},
+    {city:"Madrid",country:"Spain",region:"Europe",iata:"MAD",lat:40.4168,lng:-3.7038,vibe:["city","culture","food"],airport:"AMS",flight:165,flightHours:2.6,stops:0},
+    {city:"Málaga",country:"Spain",region:"Europe",iata:"AGP",lat:36.7213,lng:-4.4214,vibe:["warm","beach","city"],airport:"AMS",flight:175,flightHours:3.0,stops:0},
+    {city:"Palma",country:"Spain",region:"Europe",iata:"PMI",lat:39.5696,lng:2.6502,vibe:["beach","warm"],airport:"EIN",flight:150,flightHours:2.3,stops:0},
+    {city:"Faro",country:"Portugal",region:"Europe",iata:"FAO",lat:37.0146,lng:-7.9659,vibe:["beach","warm","cheap"],airport:"EIN",flight:150,flightHours:3.0,stops:0},
+    {city:"Nice",country:"France",region:"Europe",iata:"NCE",lat:43.6584,lng:7.2159,vibe:["beach","city","warm"],airport:"AMS",flight:160,flightHours:1.9,stops:0},
+    {city:"Rome",country:"Italy",region:"Europe",iata:"FCO",lat:41.9028,lng:12.4964,vibe:["city","culture","food","warm"],airport:"EIN",flight:140,flightHours:2.2,stops:0},
+    {city:"Naples",country:"Italy",region:"Europe",iata:"NAP",lat:40.8518,lng:14.2681,vibe:["city","food","culture","warm"],airport:"EIN",flight:170,flightHours:2.3,stops:0},
+    {city:"Athens",country:"Greece",region:"Europe",iata:"ATH",lat:37.9838,lng:23.7275,vibe:["warm","culture","city","beach"],airport:"EIN",flight:155,flightHours:3.1,stops:0},
+    {city:"Split",country:"Croatia",region:"Europe",iata:"SPU",lat:43.5081,lng:16.4402,vibe:["beach","warm","city"],airport:"EIN",flight:165,flightHours:2.2,stops:0},
+    {city:"Tirana",country:"Albania",region:"Europe",iata:"TIA",lat:41.3275,lng:19.8187,vibe:["cheap","beach","nature"],airport:"EIN",flight:120,flightHours:2.7,stops:0},
+    {city:"Budapest",country:"Hungary",region:"Europe",iata:"BUD",lat:47.4979,lng:19.0402,vibe:["city","cheap","culture"],airport:"EIN",flight:110,flightHours:1.9,stops:0},
+    {city:"Prague",country:"Czechia",region:"Europe",iata:"PRG",lat:50.0755,lng:14.4378,vibe:["city","cheap","culture"],airport:"AMS",flight:130,flightHours:1.4,stops:0},
+    {city:"Kraków",country:"Poland",region:"Europe",iata:"KRK",lat:50.0647,lng:19.9450,vibe:["city","cheap","culture"],airport:"EIN",flight:120,flightHours:2.0,stops:0},
+    {city:"Vienna",country:"Austria",region:"Europe",iata:"VIE",lat:48.2082,lng:16.3738,vibe:["city","culture"],airport:"AMS",flight:150,flightHours:1.6,stops:0},
+    {city:"Berlin",country:"Germany",region:"Europe",iata:"BER",lat:52.52,lng:13.405,vibe:["city","culture","cheap"],airport:"EIN",flight:110,flightHours:1.3,stops:0},
+    {city:"Copenhagen",country:"Denmark",region:"Europe",iata:"CPH",lat:55.6761,lng:12.5683,vibe:["city","food","culture"],airport:"AMS",flight:165,flightHours:1.4,stops:0},
+    {city:"Stockholm",country:"Sweden",region:"Europe",iata:"ARN",lat:59.3293,lng:18.0686,vibe:["city","nature","culture"],airport:"AMS",flight:175,flightHours:2.1,stops:0},
+    {city:"Reykjavik",country:"Iceland",region:"Europe",iata:"KEF",lat:64.1466,lng:-21.9426,vibe:["nature"],airport:"AMS",flight:320,flightHours:3.4,stops:0},
+    {city:"Dublin",country:"Ireland",region:"Europe",iata:"DUB",lat:53.3498,lng:-6.2603,vibe:["city","culture"],airport:"AMS",flight:150,flightHours:1.4,stops:0},
+    {city:"Edinburgh",country:"United Kingdom",region:"Europe",iata:"EDI",lat:55.9533,lng:-3.1883,vibe:["city","culture","nature"],airport:"AMS",flight:160,flightHours:1.6,stops:0},
+    {city:"Tenerife",country:"Spain",region:"Europe",iata:"TFS",lat:28.0444,lng:-16.5725,vibe:["warm","beach"],airport:"AMS",flight:260,flightHours:4.7,stops:0},
+    {city:"Istanbul",country:"Turkey",region:"Europe/Asia",iata:"IST",lat:41.0082,lng:28.9784,vibe:["city","food","culture","warm"],airport:"AMS",flight:230,flightHours:3.4,stops:0},
+    {city:"Marrakech",country:"Morocco",region:"Africa",iata:"RAK",lat:31.6295,lng:-7.9811,vibe:["warm","culture","cheap"],airport:"EIN",flight:180,flightHours:3.8,stops:0},
+    {city:"Casablanca",country:"Morocco",region:"Africa",iata:"CMN",lat:33.5731,lng:-7.5898,vibe:["culture","warm","city"],airport:"BRU",flight:230,flightHours:3.6,stops:1},
+    {city:"Cairo",country:"Egypt",region:"Africa",iata:"CAI",lat:30.0444,lng:31.2357,vibe:["culture","warm","history"],airport:"CRL",flight:245,flightHours:4.7,stops:1},
+    {city:"Tbilisi",country:"Georgia",region:"Europe/Asia",iata:"TBS",lat:41.7151,lng:44.8271,vibe:["nature","cheap","culture"],airport:"DUS",flight:295,flightHours:4.6,stops:1},
+    {city:"Dubai",country:"UAE",region:"Middle East",iata:"DXB",lat:25.2048,lng:55.2708,vibe:["warm","city","luxury"],airport:"AMS",flight:460,flightHours:6.8,stops:0},
+    {city:"New York",country:"United States",region:"North America",iata:"JFK",lat:40.7128,lng:-74.006,vibe:["city","iconic"],airport:"BRU",flight:490,flightHours:8.2,stops:0},
+    {city:"Miami",country:"United States",region:"North America",iata:"MIA",lat:25.7617,lng:-80.1918,vibe:["beach","warm","city"],airport:"DUS",flight:560,flightHours:10.5,stops:1},
+    {city:"Toronto",country:"Canada",region:"North America",iata:"YYZ",lat:43.6532,lng:-79.3832,vibe:["city","food","culture"],airport:"BRU",flight:520,flightHours:8.0,stops:0},
+    {city:"Mexico City",country:"Mexico",region:"North America",iata:"MEX",lat:19.4326,lng:-99.1332,vibe:["food","city","culture"],airport:"AMS",flight:735,flightHours:12.1,stops:1},
+    {city:"Rio de Janeiro",country:"Brazil",region:"South America",iata:"GIG",lat:-22.9068,lng:-43.1729,vibe:["beach","warm","city"],airport:"AMS",flight:690,flightHours:11.8,stops:1},
+    {city:"Bangkok",country:"Thailand",region:"Asia",iata:"BKK",lat:13.7563,lng:100.5018,vibe:["warm","backpack","food"],airport:"DUS",flight:642,flightHours:13.5,stops:1},
+    {city:"Kuala Lumpur",country:"Malaysia",region:"Asia",iata:"KUL",lat:3.139,lng:101.6869,vibe:["warm","food","city"],airport:"BRU",flight:705,flightHours:14.1,stops:1},
+    {city:"Singapore",country:"Singapore",region:"Asia",iata:"SIN",lat:1.3521,lng:103.8198,vibe:["city","food","warm"],airport:"FRA",flight:780,flightHours:13.5,stops:0},
+    {city:"Seoul",country:"South Korea",region:"Asia",iata:"ICN",lat:37.5665,lng:126.978,vibe:["city","food","culture"],airport:"FRA",flight:760,flightHours:11.8,stops:0},
+    {city:"Tokyo",country:"Japan",region:"Asia",iata:"HND",lat:35.6762,lng:139.6503,vibe:["city","food","culture"],airport:"FRA",flight:795,flightHours:13.2,stops:0},
+    {city:"Bali",country:"Indonesia",region:"Asia",iata:"DPS",lat:-8.3405,lng:115.092,vibe:["warm","beach","backpack"],airport:"FRA",flight:812,flightHours:17.5,stops:1},
+    {city:"Cape Town",country:"South Africa",region:"Africa",iata:"CPT",lat:-33.9249,lng:18.4241,vibe:["nature","food","warm"],airport:"AMS",flight:720,flightHours:12.5,stops:1},
+  ];
+  const BUDGET_PRESETS = [300, 600, 1000, 1500];
+  const REGIONS = ["All", "Europe", "Africa", "Middle East", "Asia", "Americas"];
+
+  /* ════════ STATE ════════ */
+  const todayPlus = (days) => { const d = new Date(); d.setDate(d.getDate()+days); return d.toISOString().slice(0,10); };
+  const state = {
+    starts: ["Dordrecht"], budget: 800, basis: "total", adults: 1, nights: 7,
+    tripType: "return", depDate: todayPlus(30), retDate: todayPlus(37), month: todayPlus(30).slice(0,7),
+    hours: 4, mode: "car", maxStops: 1, maxFly: 20, vibe: "all", region: "All", bag: false,
+    worth: false, favOnly: false, live: false, sort: "best", selected: null, hover: null,
+  };
+  const FAVS = loadFavs();
+  let LIVE = {};            // city -> { flight, flightHours, stops }
+  let liveStatus = null;    // null | "loading" | "ok" | "err"
+
+  const $ = (id) => document.getElementById(id);
+  const clamp = (n,a,b) => Math.max(a, Math.min(b,n));
+  const fmt = (n) => Math.round(n).toLocaleString("en-US");
+  const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function loadFavs(){ try { return new Set(JSON.parse(localStorage.getItem("budgetmap:favs")||"[]")); } catch(e){ return new Set(); } }
+  function saveFavs(){ try { localStorage.setItem("budgetmap:favs", JSON.stringify([...FAVS])); } catch(e){} }
+
+  /* ════════ GEO + SCORING ════════ */
+  function haversineKm(a,b){
+    const R=6371, dLat=(b.lat-a.lat)*Math.PI/180, dLng=(b.lng-a.lng)*Math.PI/180, l1=a.lat*Math.PI/180, l2=b.lat*Math.PI/180;
+    const x=Math.sin(dLat/2)**2 + Math.sin(dLng/2)**2*Math.cos(l1)*Math.cos(l2);
+    return 2*R*Math.asin(Math.sqrt(x));
+  }
+  // Best access to an airport across all chosen home bases. car cost = per group; train cost = per person.
+  function bestAccess(airport){
+    let best=null;
+    state.starts.forEach(name => {
+      const s = START_LOCATIONS[name]; if(!s) return;
+      const d = haversineKm(s, airport);
+      const hours = d/(state.mode==="car"?88:72) + (state.mode==="car"?0.35:0.55);
+      const cost = state.mode==="car" ? Math.round(d*0.23+18) : Math.round(d*0.18+12)*state.adults;
+      if(!best || hours<best.hours) best={hours, cost, from:name};
+    });
+    return best || {hours:99, cost:0, from:null};
+  }
+  function regionMatch(r){
+    if(state.region==="All") return true;
+    if(state.region==="Americas") return r.includes("America");
+    if(state.region==="Europe") return r.indexOf("Europe")===0; // Europe + Europe/Asia
+    return r===state.region;
+  }
+  function priceFor(d){
+    const live = state.live && LIVE[d.city];
+    const flight = live ? live.flight : d.flight;
+    const flightHours = live ? (live.flightHours||d.flightHours) : d.flightHours;
+    const stops = live ? (live.stops!=null?live.stops:d.stops) : d.stops;
+    return { flight, flightHours, stops, isLive: !!live };
+  }
+  function score(budgetGroup, flightGroup, accCost, accHours, stops){
+    const totalCost = flightGroup + accCost;
+    const savingsRoom = budgetGroup - totalCost;
+    const safe = budgetGroup>0 ? budgetGroup : 1;
+    const directBonus = stops===0 ? 10 : 0;
+    const effort = accHours*7 + stops*8;
+    const budgetScore = clamp((savingsRoom/safe)*80 + 45, 0, 80);
+    const s = clamp(Math.round(budgetScore + directBonus - effort + 35), 0, 100);
+    let label = "Cheap, but a lot of effort";
+    if(s>=82) label="Top deal"; else if(s>=68) label="Probably worth it"; else if(s>=52) label="Budget option";
+    return {totalCost, savingsRoom, score:s, label};
+  }
+
+  function compute(){
+    const budgetGroup = state.basis==="person" ? state.budget*state.adults : state.budget;
+    const airportRows = AIRPORTS.map(a => { const acc = bestAccess(a); return {airport:a, acc, reachable: acc.hours <= state.hours}; })
+      .sort((x,y)=>x.acc.hours - y.acc.hours);
+
+    let results = DESTINATIONS.map(d => {
+      const airport = AIRPORTS.find(a => a.code===d.airport);
+      const row = airportRows.find(a => a.airport.code===d.airport);
+      const pr = priceFor(d);
+      const flightGroup = (pr.flight + (state.bag?CONFIG.bagFeePerPerson:0)) * state.adults;
+      const sc = score(budgetGroup, flightGroup, row.acc.cost, row.acc.hours, pr.stops);
+      return {...d, airport, acc:row.acc, reachable:row.reachable, flight:pr.flight, flightHours:pr.flightHours,
+              stops:pr.stops, isLive:pr.isLive, flightGroup, perPerson: Math.round(sc.totalCost/state.adults), ...sc};
+    }).filter(d => d.reachable)
+      .filter(d => d.totalCost <= budgetGroup)
+      .filter(d => state.vibe==="all" || d.vibe.includes(state.vibe))
+      .filter(d => d.stops <= state.maxStops)
+      .filter(d => state.maxFly>=20 || d.flightHours <= state.maxFly)
+      .filter(d => regionMatch(d.region))
+      .filter(d => !state.worth || d.score>=68)
+      .filter(d => !state.favOnly || FAVS.has(d.city));
+
+    results.sort((a,b) => state.sort==="cheap" ? a.totalCost-b.totalCost
+                        : state.sort==="quick" ? (a.acc.hours+a.flightHours)-(b.acc.hours+b.flightHours)
+                        : b.score-a.score);
+
+    if(state.selected && !results.some(r=>r.city===state.selected)) state.selected=null;
+    const active = results.find(r=>r.city===state.selected) || results[0] || null;
+    return {airportRows, results, active, budgetGroup};
+  }
+
+  /* ════════ BOOKING LINKS ════════ */
+  function bookDates(){ // returns {dep, ret|null, monthLabel|null}
+    if(state.tripType==="flex"){ const [y,m]=state.month.split("-"); const lbl=new Date(y, m-1, 1).toLocaleDateString("en-US",{month:"long",year:"numeric"}); return {dep:null, ret:null, monthLabel:lbl}; }
+    return {dep:state.depDate, ret:state.tripType==="return"?state.retDate:null, monthLabel:null};
+  }
+  function gflights(from,to){
+    const b=bookDates();
+    let q;
+    if(b.monthLabel) q=`Flights from ${from} to ${to} in ${b.monthLabel}`;
+    else q=`Flights from ${from} to ${to} on ${b.dep}` + (b.ret?` returning ${b.ret}`:" one way");
+    return "https://www.google.com/travel/flights?q=" + encodeURIComponent(q);
+  }
+  function skyscan(from,to){
+    const b=bookDates(); const f=from.toLowerCase(), t=to.toLowerCase();
+    const ymd=s=>s.replaceAll("-","").slice(2);
+    if(b.monthLabel){ const [y,m]=state.month.split("-"); return `https://www.skyscanner.net/transport/flights/${f}/${t}/${y.slice(2)}${m}/`; }
+    if(b.ret) return `https://www.skyscanner.net/transport/flights/${f}/${t}/${ymd(b.dep)}/${ymd(b.ret)}/`;
+    return `https://www.skyscanner.net/transport/flights/${f}/${t}/${ymd(b.dep)}/`;
+  }
+
+  /* ════════ LIVE PRICES (your main.py backend) ════════ */
+  async function fetchLive(){
+    const { airportRows } = compute();
+    const reachable = airportRows.filter(r=>r.reachable);
+    if(reachable.length===0){ liveStatus="err"; LIVE={}; updateLiveBadge("No airports in range"); return; }
+    liveStatus="loading"; updateLiveBadge("Fetching live prices…"); render();
+    const body = {
+      airports: reachable.map(r=>({ code:r.airport.code, access_hours:Number(r.acc.hours.toFixed(2)), access_cost:r.acc.cost })),
+      budget: state.basis==="person" ? state.budget*state.adults : state.budget,
+      departure_date: state.tripType==="flex" ? state.month+"-15" : state.depDate,
+      return_date: state.tripType==="return" ? state.retDate : (state.tripType==="flex" ? state.month+"-22" : null),
+      adults: state.adults,
+      trip_type: state.tripType==="oneway" ? "oneway" : "return",
+      max_flight_hours: state.maxFly>=20 ? 48 : state.maxFly,
+      max_stops: state.maxStops, vibe: state.vibe, max_destinations: 50, max_results_per_route: 1, use_cache: false,
+    };
+    try {
+      const res = await fetch(CONFIG.apiBase.replace(/\/$/,"") + "/search-flights", {
+        method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body),
+      });
+      if(!res.ok) throw new Error("HTTP "+res.status);
+      const data = await res.json();
+      LIVE = {};
+      (data.results||[]).forEach(r => { LIVE[r.city] = { flight: r.flight, flightHours: r.flightHours, stops: r.stops }; });
+      liveStatus="ok";
+      updateLiveBadge(`Live · ${Object.keys(LIVE).length} priced · ${new Date().toLocaleTimeString()}`);
+    } catch(err) {
+      liveStatus="err"; LIVE={};
+      updateLiveBadge("Backend offline — using estimates");
+    }
+    render();
+  }
+  function updateLiveBadge(text){
+    const b=$("livebadge");
+    if(!state.live){ b.classList.remove("show"); return; }
+    b.classList.add("show"); b.classList.toggle("err", liveStatus==="err");
+    $("livetext").textContent = text;
+  }
+
+  /* ════════ MAP ════════ */
+  let map, mLayer, aLayer, lastPan=null;
+  function initMap(){
+    map = L.map("map", {center:[34,16], zoom:3, zoomSnap:0.5, minZoom:2, worldCopyJump:true, zoomControl:false});
+    L.control.zoom({position:"topright"}).addTo(map);
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+      attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+      subdomains:"abcd", maxZoom:19,
+    }).addTo(map).on("load", hideLoader);
+    aLayer = L.layerGroup().addTo(map); mLayer = L.layerGroup().addTo(map);
+    setTimeout(hideLoader, 1500);
+    if(typeof ResizeObserver!=="undefined") new ResizeObserver(()=>map.invalidateSize()).observe($("map"));
+    window.addEventListener("resize", ()=>map.invalidateSize());
+  }
+  function hideLoader(){ const l=$("maploading"); if(l) l.style.display="none"; }
+  function colorOf(s){ return s>=82?"var(--good)":s>=68?"var(--ok)":s>=52?"var(--mid)":"var(--low)"; }
+  function arc(from,to,steps=48){
+    const mLat=(from.lat+to.lat)/2, mLng=(from.lng+to.lng)/2, lift=Math.hypot(to.lat-from.lat,to.lng-from.lng)*0.18, c={lat:mLat+lift,lng:mLng}, pts=[];
+    for(let i=0;i<=steps;i++){ const t=i/steps; pts.push([(1-t)**2*from.lat+2*(1-t)*t*c.lat+t**2*to.lat, (1-t)**2*from.lng+2*(1-t)*t*c.lng+t**2*to.lng]); }
+    return pts;
+  }
+  function drawMap(airportRows, results, active){
+    if(!map) return;
+    mLayer.clearLayers(); aLayer.clearLayers();
+    airportRows.filter(r=>r.reachable).forEach(r=>{
+      const a=r.airport;
+      const icon=L.divIcon({className:"",iconSize:[0,0],iconAnchor:[0,0],html:`<div class="apin"><i></i>${a.code}</div>`});
+      L.marker([a.lat,a.lng],{icon,zIndexOffset:40}).addTo(mLayer);
+    });
+    if(active) L.polyline(arc(active.airport, active), {color:"#0f172a", weight:2, opacity:.5, dashArray:"2 6"}).addTo(aLayer);
+    results.forEach(d=>{
+      const on = active && active.city===d.city, hl = !on && state.hover===d.city;
+      const cls = "pin"+(on?" on":"")+(hl?" hl":"");
+      const fav = FAVS.has(d.city) ? `<span class="fv">♥</span>` : "";
+      const icon=L.divIcon({className:"",iconSize:[0,0],iconAnchor:[0,0],
+        html:`<div class="${cls}"><i style="background:${colorOf(d.score)}"></i><span>${d.city}</span>${fav}<span class="p">€${fmt(d.totalCost)}</span></div>`});
+      const m=L.marker([d.lat,d.lng],{icon, zIndexOffset:on?1000:(hl?600:100), riseOnHover:true}).addTo(mLayer);
+      m.on("click", ()=>{ state.selected=d.city; render(); });
+    });
+    if(active && lastPan!==active.city){ map.panTo([active.lat,active.lng],{animate:!reduceMotion, duration:.6}); lastPan=active.city; }
+  }
+
+  /* ════════ RENDER ════════ */
+  function render(){
+    const {airportRows, results, active, budgetGroup} = compute();
+    $("cName").textContent = results.length;
+    $("cBudget").textContent = "€"+fmt(state.budget) + (state.basis==="person" && state.adults>1 ? " pp" : "");
+    $("hoursVal").textContent = state.hours+"h";
+    $("flyVal").textContent = state.maxFly>=20 ? "Any" : state.maxFly+"h";
+    $("advVal").textContent = state.adults;
+    $("nVal").textContent = state.nights;
+    $("mapEmpty").classList.toggle("show", results.length===0);
+    document.querySelectorAll("#presets .chip").forEach(c=>c.classList.toggle("on", Number(c.dataset.v)===state.budget));
+    document.querySelectorAll("#homebases .chip").forEach(c=>c.classList.toggle("on", state.starts.includes(c.dataset.v)));
+    document.querySelectorAll("#regions .chip").forEach(c=>c.classList.toggle("on", c.dataset.v===state.region));
+    syncSeg("tripType","t",state.tripType); syncSeg("mode","m",state.mode);
+    syncSeg("stops","s",String(state.maxStops)); syncSeg("basis","b",state.basis); syncSeg("sort","o",state.sort, ".sort");
+    $("worth").classList.toggle("on", state.worth); $("worth").setAttribute("aria-pressed", state.worth);
+    $("favOnly").classList.toggle("on", state.favOnly); $("favOnly").setAttribute("aria-pressed", state.favOnly);
+    $("live").classList.toggle("on", state.live); $("live").setAttribute("aria-pressed", state.live);
+    $("bag").classList.toggle("on", state.bag); $("bag").setAttribute("aria-pressed", state.bag);
+
+    drawMap(airportRows, results, active);
+    renderDetail(active);
+    renderRows(results, active);
+    updateLiveBadge($("livetext").textContent);
+    syncURL();
+  }
+  function syncSeg(groupId, attr, val, scope){
+    document.querySelectorAll(`#${groupId} button`).forEach(b=>b.classList.toggle("on", b.dataset[attr]===val));
+  }
+
+  function renderDetail(d){
+    const el=$("detail");
+    if(!d){ el.innerHTML=`<div class="placeholder">Pick a pin or a result to see the breakdown.</div>`; return; }
+    const adv = d.savingsRoom>150 ? `Comfortable: about €${fmt(d.savingsRoom)} left over.` : d.savingsRoom>50 ? `Fits, with a slim €${fmt(d.savingsRoom)} margin.` : `Right at the edge of your budget.`;
+    const ppl = state.adults>1 ? ` · €${fmt(d.perPerson)} pp` : "";
+    const b=bookDates(); const when = b.monthLabel ? b.monthLabel : (b.ret? `${b.dep} → ${b.ret}` : `${b.dep} · one-way`);
+    el.innerHTML = `
+      <div class="place">
+        <div>
+          <div class="city">${d.city} <button class="heart ${FAVS.has(d.city)?"on":""}" id="favBtn" aria-label="Save ${d.city} to favourites">${FAVS.has(d.city)?"♥":"♡"}</button></div>
+          <div class="where">${d.country} · ${d.region}${d.isLive?' · <span style="color:var(--accent-2);font-weight:600">live price</span>':''}</div>
+        </div>
+        <div class="price-tag"><b>€${fmt(d.totalCost)}</b><span>all-in${ppl}</span></div>
+      </div>
+      <div class="score">
+        <div class="row"><span>Worth-it score</span><b style="color:${colorOf(d.score)}">${d.score}<span style="font-size:13px;color:var(--faint);font-weight:600">/100</span></b></div>
+        <div class="bar" role="img" aria-label="Worth-it score ${d.score} out of 100: ${d.label}"><i style="width:${d.score}%;background:${colorOf(d.score)}"></i></div>
+        <div class="label">${d.label}</div>
+        <div class="hint">Higher = more value for less effort (budget left over, fewer stops, shorter hop to the airport).</div>
+      </div>
+      <div class="metrics">
+        <div><small>Fly from</small><strong>${d.airport.code} · drive from ${d.acc.from||"—"}</strong></div>
+        <div><small>Flight ${state.adults>1?`× ${state.adults}`:"(pp)"}</small><strong>€${fmt(d.flight)}${state.adults>1?` → €${fmt(d.flightGroup)}`:""}</strong></div>
+        <div><small>To airport</small><strong>${d.acc.hours.toFixed(1)}h · €${fmt(d.acc.cost)}</strong></div>
+        <div><small>In the air</small><strong>${d.flightHours}h · ${d.stops} stop${d.stops===1?"":"s"}</strong></div>
+      </div>
+      <div class="book">
+        <a class="primary" href="${gflights(d.airport.code,d.iata)}" target="_blank" rel="noopener noreferrer" aria-label="Find flights to ${d.city} on Google Flights (new tab)">Google Flights ↗</a>
+        <a class="ghost" href="${skyscan(d.airport.code,d.iata)}" target="_blank" rel="noopener noreferrer" aria-label="Find flights to ${d.city} on Skyscanner (new tab)">Skyscanner ↗</a>
+      </div>
+      <p class="book-note">${when} · ${state.adults} traveller${state.adults===1?"":"s"} · ${adv}</p>`;
+    const fb=$("favBtn"); if(fb) fb.addEventListener("click",(e)=>{ e.stopPropagation(); toggleFav(d.city); });
+  }
+
+  function renderRows(results, active){
+    const wrap=$("rows");
+    if(results.length===0){ wrap.innerHTML=`<div style="padding:8px 2px;color:var(--muted);font-size:14px">No matches with these settings.</div>`; return; }
+    wrap.innerHTML="";
+    results.forEach(d=>{
+      const on = active && active.city===d.city;
+      const b=document.createElement("button"); b.className="row-item"+(on?" on":"");
+      b.innerHTML=`
+        <span class="row-dot" style="background:${colorOf(d.score)}"></span>
+        <span class="row-main">
+          <span class="row-city">${d.city}${d.isLive?'<span style="color:var(--accent-2);font-size:11px">⚡</span>':''}</span>
+          <span class="row-sub">via ${d.airport.code} · ${d.acc.hours.toFixed(1)}h drive · ${d.flightHours}h flight · ${d.stops} stop${d.stops===1?"":"s"}</span>
+        </span>
+        <span class="mini-heart ${FAVS.has(d.city)?"on":""}" data-fav="${d.city}" role="button" aria-label="Toggle favourite">${FAVS.has(d.city)?"♥":"♡"}</span>
+        <span class="row-price"><b>€${fmt(d.totalCost)}</b><span>${d.score}/100</span></span>`;
+      b.addEventListener("click",()=>{ state.selected=d.city; render(); });
+      b.addEventListener("mouseenter",()=>{ state.hover=d.city; const c=compute(); drawMap(c.airportRows,c.results,c.active); });
+      b.addEventListener("mouseleave",()=>{ if(state.hover===d.city){ state.hover=null; const c=compute(); drawMap(c.airportRows,c.results,c.active); } });
+      const h=b.querySelector(".mini-heart"); h.addEventListener("click",(e)=>{ e.stopPropagation(); toggleFav(d.city); });
+      wrap.appendChild(b);
+    });
+  }
+  function toggleFav(city){ if(FAVS.has(city)) FAVS.delete(city); else FAVS.add(city); saveFavs(); render(); }
+
+  /* ════════ SHAREABLE URL ════════ */
+  function syncURL(){
+    const p=new URLSearchParams();
+    p.set("from", state.starts.join(",")); p.set("b", state.budget); p.set("basis", state.basis);
+    p.set("adults", state.adults); p.set("trip", state.tripType);
+    if(state.tripType==="flex") p.set("month", state.month); else { p.set("dep", state.depDate); if(state.tripType==="return") p.set("ret", state.retDate); }
+    p.set("h", state.hours); p.set("mode", state.mode); p.set("stops", state.maxStops);
+    if(state.maxFly<20) p.set("fly", state.maxFly);
+    if(state.vibe!=="all") p.set("vibe", state.vibe); if(state.region!=="All") p.set("region", state.region);
+    if(state.bag) p.set("bag","1"); if(state.worth) p.set("worth","1"); if(state.favOnly) p.set("fav","1");
+    p.set("sort", state.sort);
+    history.replaceState(null,"","?"+p.toString());
+  }
+  function loadURL(){
+    const p=new URLSearchParams(location.search); if(![...p.keys()].length) return;
+    const g=(k,d)=>p.get(k)??d;
+    if(p.get("from")) state.starts = p.get("from").split(",").filter(c=>START_LOCATIONS[c]); if(!state.starts.length) state.starts=["Dordrecht"];
+    state.budget=Number(g("b",state.budget))||state.budget; state.basis=g("basis",state.basis);
+    state.adults=clamp(Number(g("adults",1))||1,1,9); state.tripType=g("trip",state.tripType);
+    state.month=g("month",state.month); state.depDate=g("dep",state.depDate); state.retDate=g("ret",state.retDate);
+    state.hours=Number(g("h",state.hours))||state.hours; state.mode=g("mode",state.mode);
+    state.maxStops=Number(g("stops",state.maxStops)); state.maxFly=Number(g("fly",20));
+    state.vibe=g("vibe","all"); state.region=g("region","All");
+    state.bag=p.get("bag")==="1"; state.worth=p.get("worth")==="1"; state.favOnly=p.get("fav")==="1"; state.sort=g("sort","best");
+  }
+  function copyLink(){
+    const url=location.href;
+    const done=()=>{ const s=$("share"); const t=s.textContent; s.textContent="✓ Copied"; setTimeout(()=>s.textContent=t,1400); };
+    if(navigator.clipboard) navigator.clipboard.writeText(url).then(done, done); else done();
+  }
+
+  /* ════════ DATE SYNC ════════ */
+  function syncTripUI(){
+    const isFlex = state.tripType==="flex", isReturn = state.tripType==="return";
+    $("exactDates").classList.toggle("hidden", isFlex);
+    $("flexDates").classList.toggle("hidden", !isFlex);
+    $("retDate").classList.toggle("hidden", !isReturn);
+    $("nightsWrap").classList.toggle("hidden", !isReturn);
+    $("depDate").value=state.depDate; $("retDate").value=state.retDate; $("monthPick").value=state.month;
+  }
+  function applyNights(){
+    const d=new Date(state.depDate); d.setDate(d.getDate()+state.nights);
+    state.retDate=d.toISOString().slice(0,10); $("retDate").value=state.retDate;
+  }
+
+  /* ════════ INIT ════════ */
+  function init(){
+    loadURL();
+    $("apiBaseLabel").textContent = CONFIG.apiBase;
+
+    // home bases (multi-select chips)
+    const hb=$("homebases");
+    Object.keys(START_LOCATIONS).forEach(c=>{
+      const b=document.createElement("button"); b.className="chip"; b.dataset.v=c; b.textContent=c;
+      b.addEventListener("click",()=>{
+        const i=state.starts.indexOf(c);
+        if(i>=0){ if(state.starts.length>1) state.starts.splice(i,1); } else state.starts.push(c);
+        state.selected=null; lastPan=null; render();
+      });
+      hb.appendChild(b);
+    });
+    // budget presets
+    BUDGET_PRESETS.forEach(p=>{ const b=document.createElement("button"); b.className="chip"; b.dataset.v=p; b.textContent="€"+fmt(p);
+      b.addEventListener("click",()=>{ state.budget=p; state.selected=null; $("budget").value=p; render(); }); $("presets").appendChild(b); });
+    // region chips
+    REGIONS.forEach(r=>{ const b=document.createElement("button"); b.className="chip"; b.dataset.v=r; b.textContent=r;
+      b.addEventListener("click",()=>{ state.region=r; state.selected=null; render(); }); $("regions").appendChild(b); });
+
+    // segmented groups
+    $("tripType").addEventListener("click",e=>{ const t=e.target.closest("button"); if(!t)return; state.tripType=t.dataset.t; if(state.tripType==="return") applyNights(); syncTripUI(); state.selected=null; render(); });
+    $("mode").addEventListener("click",e=>{ const t=e.target.closest("button"); if(!t)return; state.mode=t.dataset.m; state.selected=null; render(); });
+    $("stops").addEventListener("click",e=>{ const t=e.target.closest("button"); if(!t)return; state.maxStops=Number(t.dataset.s); state.selected=null; render(); });
+    $("basis").addEventListener("click",e=>{ const t=e.target.closest("button"); if(!t)return; state.basis=t.dataset.b; state.selected=null; render(); });
+    document.querySelector(".sort").addEventListener("click",e=>{ const t=e.target.closest("button"); if(!t)return; state.sort=t.dataset.o; render(); });
+
+    // inputs
+    $("budget").addEventListener("input",e=>{ state.budget=Number(e.target.value||0); state.selected=null; render(); });
+    $("hours").addEventListener("input",e=>{ state.hours=Number(e.target.value); state.selected=null; render(); });
+    $("flyMax").addEventListener("input",e=>{ state.maxFly=Number(e.target.value); state.selected=null; render(); });
+    $("vibe").addEventListener("change",e=>{ state.vibe=e.target.value; state.selected=null; render(); });
+    $("depDate").addEventListener("change",e=>{ state.depDate=e.target.value; if(state.tripType==="return") applyNights(); render(); });
+    $("retDate").addEventListener("change",e=>{ state.retDate=e.target.value; render(); });
+    $("monthPick").addEventListener("change",e=>{ state.month=e.target.value; render(); });
+
+    // steppers
+    $("advMinus").addEventListener("click",()=>{ state.adults=clamp(state.adults-1,1,9); render(); });
+    $("advPlus").addEventListener("click",()=>{ state.adults=clamp(state.adults+1,1,9); render(); });
+    $("nMinus").addEventListener("click",()=>{ state.nights=clamp(state.nights-1,1,60); applyNights(); render(); });
+    $("nPlus").addEventListener("click",()=>{ state.nights=clamp(state.nights+1,1,60); applyNights(); render(); });
+
+    // toggles
+    $("bag").addEventListener("click",()=>{ state.bag=!state.bag; state.selected=null; render(); });
+    $("worth").addEventListener("click",()=>{ state.worth=!state.worth; state.selected=null; render(); });
+    $("favOnly").addEventListener("click",()=>{ state.favOnly=!state.favOnly; state.selected=null; render(); });
+    $("share").addEventListener("click", copyLink);
+    $("live").addEventListener("click",()=>{ state.live=!state.live; if(state.live) fetchLive(); else { LIVE={}; liveStatus=null; $("livebadge").classList.remove("show"); render(); } });
+    $("vibe").value=state.vibe;
+
+    syncTripUI();
+    initMap();
+    render();
+  }
+  window.addEventListener("DOMContentLoaded", init);
+  </script>
+</body>
+</html>
